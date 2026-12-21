@@ -1,7 +1,88 @@
-# Wasit starter
+# wasit-mini-agent: a pay-per-call text tool on Stellar
 
-A small x402 seller on Stellar, set up for [Wasit](https://github.com/wasit-labs/wasit)'s checks on testnet and on
-mainnet. One paid route, `POST /paid`, at $0.01 a call. Start from it, then replace the route with your own service.
+A small x402 seller on Stellar. Send it a text, pay $0.01 in USDC, and get back simple statistics about that text:
+word count, characters, sentences, reading time and a URL slug. Everything is computed by the service itself, with no
+outside API, so there is no third-party licence or outage behind the answer.
+
+It is for writers, developers and AI agents that need quick text stats and can pay per call over
+[x402](https://www.x402.org), without an account or a subscription. Built for Rise In's Workshop and Build a Mini Agent,
+from the [Wasit starter](https://github.com/wasit-labs/wasit-starter), and checked with
+[Wasit](https://github.com/wasit-labs/wasit).
+
+## The API
+
+| Route | Price | What it does |
+| --- | --- | --- |
+| `GET /health` | free | `{ "ok": true, "network": "stellar:testnet" }` |
+| `POST /paid` | $0.01 (USDC) | the text statistics below |
+
+Request (JSON, at most 16 KB):
+
+```json
+{ "text": "Stellar makes payments fast. x402 lets an agent pay per call!" }
+```
+
+Answer, after the payment:
+
+```json
+{
+  "words": 11,
+  "characters": 61,
+  "charactersNoSpaces": 51,
+  "sentences": 2,
+  "readingTimeMinutes": 1,
+  "slug": "stellar-makes-payments-fast-x402-lets-an-agent-pay-per-call",
+  "network": "stellar:testnet"
+}
+```
+
+- Reading time assumes 200 words a minute and is at least 1 minute.
+- The slug drops accents (`Café` becomes `cafe`), keeps `a-z` and `0-9`, and is at most 80 characters.
+- **Refused, and not charged:** a body without `text`, an empty text, a `text` that is not a string, a text over
+  10,000 characters (HTTP 400), a body that is not JSON (400) and a body over 16 KB (413). The payment middleware
+  settles only answers below 400, so the buyer pays only for an answer they got.
+
+Without a payment, `POST /paid` answers **402** with the x402 payment requirements. An x402 client (or Wasit) signs
+the payment and sends the request again.
+
+## Run it
+
+Node 22 or later.
+
+```sh
+npm ci
+npm test     # 32 offline tests, no network, nothing signed
+npm start    # the seller on http://127.0.0.1:4413 (testnet)
+```
+
+The receiving address is `environments.testnet.pinned.payTo` in `wasit.config.json`. On testnet without
+`OZ_API_KEY`, the seller uses the public facilitator at `https://www.x402.org/facilitator`. The full setup (keys,
+testnet accounts, mainnet, CI) is in the starter guide below.
+
+## What Wasit showed
+
+On 2026-12-21, Wasit 0.8.0, from Windows 11 and Windows PowerShell 5.1:
+
+- `wasit run --read-only --start` on testnet: X402-01 to X402-05 pass.
+- `wasit run --start` on testnet with a testnet-only payer: X402-01 to X402-11 pass, `Result: 1 graded (exit 0)`.
+  X402-06 settled one payment of 0.01 USDC
+  ([transaction](https://stellar.expert/explorer/testnet/tx/e599bb47be41f107f1a60ed4372cc284f4e3205fbde3dd2fa30462a028df4926)).
+  X402-11 sent a body without `text`: refused with 400 and not charged.
+- In CI, [pull request #1](https://github.com/MazySoHee/wasit-mini-agent/pull/1): the check "Wasit conformance" passes.
+
+## Files changed from the starter
+
+- `src/routes.mjs`: the paid route and `analyzeText`.
+- `wasit.config.json`: the valid request, the refused one (`reject`) and the receiving address.
+- `test/routes.test.mjs`: the route's tests and the tests of `analyzeText`.
+
+---
+
+# Starter guide
+
+The rest of this file is the Wasit starter's guide, kept as is: the steps it names (Step 2, Step 6 and so on) are the
+ones the seller's and the workflow's messages point to. Where it talks about the starter's example route (`topic`), this
+project's route takes `text` instead.
 
 What is inside:
 
