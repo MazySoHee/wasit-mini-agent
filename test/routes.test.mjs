@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { Keypair } from "@stellar/stellar-sdk";
 import { decodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import express from "express";
-import { LIFETIME_SECONDS, ROUTE, createRoutes } from "../src/routes.mjs";
+import { LIFETIME_SECONDS, ROUTE, analyzeText, createRoutes } from "../src/routes.mjs";
 
 const USDC = {
   "stellar:testnet": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -79,19 +79,23 @@ for (const network of ["stellar:testnet", "stellar:pubnet"]) {
 
 test("a valid request with a payment is answered 200 and settled once", async () => {
   await withSeller("stellar:testnet", async ({ url, facilitator }) => {
-    const response = await pay(url, await challenge(url), JSON.stringify({ topic: "stellar" }));
+    const response = await pay(url, await challenge(url), JSON.stringify({ text: "Halo dunia! Ini layanan teks." }));
     assert.equal(response.status, 200);
-    assert.equal((await response.json()).topic, "stellar");
+    const answer = await response.json();
+    assert.equal(answer.words, 5);
+    assert.equal(answer.slug, "halo-dunia-ini-layanan-teks");
     assert.deepEqual(facilitator.calls, { verify: 1, settle: 1 });
   });
 });
 
 const refused = [
-  ["the reject case (no topic)", JSON.stringify({ note: "no topic here" }), "application/json", 400],
-  ["an empty topic", JSON.stringify({ topic: "  " }), "application/json", 400],
+  ["the reject case (no text)", JSON.stringify({ note: "no text here" }), "application/json", 400],
+  ["an empty text", JSON.stringify({ text: "  " }), "application/json", 400],
+  ["a text that is not a string", JSON.stringify({ text: 42 }), "application/json", 400],
+  ["a text over 10000 characters", JSON.stringify({ text: "a ".repeat(5001) }), "application/json", 400],
   ["a body that is not JSON", "{not json", "application/json", 400],
-  ["a body over 16 KB", JSON.stringify({ topic: "x".repeat(17 * 1024) }), "application/json", 413],
-  ["a body that is not sent as JSON", "topic=stellar", "application/x-www-form-urlencoded", 400],
+  ["a body over 16 KB", JSON.stringify({ text: "x".repeat(17 * 1024) }), "application/json", 413],
+  ["a body that is not sent as JSON", "text=halo", "application/x-www-form-urlencoded", 400],
 ];
 for (const [what, body, contentType, status] of refused) {
   test(`${what}: refused with ${status} after the payment is verified, and not settled`, async () => {
@@ -120,4 +124,18 @@ test("/health is free", async () => {
     assert.equal(response.status, 200);
     assert.deepEqual(await response.json(), { ok: true, network: "stellar:testnet" });
   });
+});
+
+test("analyzeText counts words, sentences and reading time, and builds a slug", () => {
+  assert.deepEqual(analyzeText("  Café   au lait. Enak sekali!  "), {
+    words: 5,
+    characters: 32,
+    charactersNoSpaces: 22,
+    sentences: 2,
+    readingTimeMinutes: 1,
+    slug: "cafe-au-lait-enak-sekali",
+  });
+  assert.equal(analyzeText("kata ".repeat(201)).readingTimeMinutes, 2);
+  assert.equal(analyzeText("tanpa titik").sentences, 1);
+  assert.equal(analyzeText("!!!").slug, "");
 });

@@ -14,7 +14,7 @@
       "network": "stellar:testnet",
       "operatedByMe": true,
       "pinned": {
-        "payTo": "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+        "payTo": "GD46LNSWIJY4NNSEF77BDPRHZHVDB6BI7DVZRFO6GAGQHA75F3P3BYSI",
         "asset": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA"
       }
     },
@@ -37,13 +37,13 @@
       "path": "/paid",
       "method": "POST",
       "body": {
-        "topic": "stellar"
+        "text": "Halo dunia! Ini layanan teks berbayar di Stellar."
       },
       "reject": {
         "body": {
-          "note": "no topic here"
+          "note": "no text here"
         },
-        "note": "a body without topic must be refused"
+        "note": "a body without text must be refused"
       }
     }
   ]
