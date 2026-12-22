@@ -63,7 +63,9 @@ jobs:
         run: npm ci --ignore-scripts
 
       # Pinned to the commit of the Wasit v0.8.0 release. Do not use a branch name.
-      # Wasit starts the seller with `npm start` (service.start in wasit.config.json), on the public testnet facilitator.
+      # Wasit starts the seller with `npm start` (service.start in wasit.config.json). Off a pull request, with the secret
+      # OZ_TESTNET_API_KEY, the seller uses OpenZeppelin's testnet facilitator, which still settles when testnet fees surge
+      # (the public one then refuses with fee_exceeds_maximum); without it, the public testnet facilitator.
       - uses: wasit-labs/wasit/action@45e6802ae7856a691fa625a2aa4ba8c8ce7534d1
         with:
           config: wasit.config.json
@@ -71,6 +73,7 @@ jobs:
           tier: ${{ (github.event_name != 'pull_request' && secrets.WASIT_TESTNET_PAYER != '') && 'payment' || 'read-only' }}
         env:
           STELLAR_PRIVATE_KEY: ${{ github.event_name != 'pull_request' && secrets.WASIT_TESTNET_PAYER || '' }}
+          OZ_API_KEY: ${{ github.event_name != 'pull_request' && secrets.OZ_TESTNET_API_KEY || '' }}
 
   mainnet-read-only:
     name: Wasit (mainnet, read-only)
