@@ -9,18 +9,20 @@ No key appears here: only public `G...` addresses and transaction hashes.
 
 ## Timeline (UTC)
 
+Times come from the chain, file times and CI; a range means I did not note the exact minute.
+
 | Time | Step | Result |
 | --- | --- | --- |
-| ~09:00 | Clone, `npm ci`, `npm test` | 29/29 pass, 0 vulnerabilities |
-| ~09:10 | Replace the paid route with my text tool | 32/32 offline tests pass |
-| ~09:20 | Receiver account: fund and USDC trustline | ready |
+| before 09:28 | Clone, `npm ci`, `npm test` | 29/29 pass, 0 vulnerabilities |
+| before 09:28 | Replace the paid route with my text tool | 32/32 offline tests pass |
+| before 09:28 | Receiver account: fund and USDC trustline | ready |
 | 09:28 | `wasit run --read-only --start` | X402-01 to 05 pass, 36 s |
-| ~09:30 | Payer account: fund and trustline | 0 USDC |
-| ~09:35 | First `wasit run --start` | **no-verdict**: payer has no USDC |
-| ~09:40 | Circle faucet | **refused**: rate limit, "2 hours" |
+| 09:30 | Payer account: fund and trustline | 0 USDC |
+| 09:31–09:49 | First `wasit run --start` | **no-verdict**: payer has no USDC |
+| 09:31–09:49 | Circle faucet | **refused**: rate limit, "2 hours" |
 | 09:49 | Swap XLM for 1 USDC on the testnet DEX | done |
 | 09:49 | `wasit run --start` from the wrong folder | stopped: `ENOENT` |
-| 09:53 | `wasit run --start` from the starter folder | **X402-01 to 11 pass** |
+| 09:51 (payment), 09:53 (end) | `wasit run --start` from the starter folder | **X402-01 to 11 pass** |
 | 10:01 | First push to GitHub | CI red: placeholder address (expected) |
 | 10:03 | Pull request #1 | CI green, Wasit comment "conformant" |
 | 10:20 | CI by hand, `testnet-full` | X402-01 to 11 pass |
