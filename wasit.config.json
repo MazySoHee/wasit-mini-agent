@@ -37,13 +37,13 @@
       "path": "/paid",
       "method": "POST",
       "body": {
-        "text": "Halo dunia! Ini layanan teks berbayar di Stellar."
+        "domain": "testanchor.stellar.org"
       },
       "reject": {
         "body": {
-          "note": "no text here"
+          "note": "no domain here"
         },
-        "note": "a body without text must be refused"
+        "note": "a body without domain or asset must be refused"
       }
     }
   ]
