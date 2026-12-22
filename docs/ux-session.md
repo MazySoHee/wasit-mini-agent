@@ -1,7 +1,7 @@
 # UX session: Wasit on Windows, from the first run to the result
 
-My notes of my own session with Wasit 0.8.0 on 2026-12-21, from a fresh clone of the starter to 11 passing payment
-checks on Stellar testnet and green CI. Every command is the one I ran; outputs are trimmed to the lines that matter.
+My notes of my own sessions with Wasit 0.8.0: on 2026-12-21 with my first service, a text tool, from a fresh clone of the
+starter to 11 passing payment checks and green CI; on 2026-12-22 with the service I submit, Anchor Finder (section 7). Every command is the one I ran; outputs are trimmed to the lines that matter.
 No key appears here: only public `G...` addresses and transaction hashes.
 
 **Setup:** Windows 11 Home (build 26300), Windows PowerShell 5.1, Node 24.21.0, npm 11.19.0, Git 2.56.0
@@ -205,3 +205,101 @@ Node.js 20.
 2. `cd` into the starter folder before every `wasit run`.
 3. Ask the faucet for USDC early. If it is rate limited, a small XLM to USDC swap on the testnet DEX works.
 4. Open the `Tee-Object` files in Notepad before you paste them.
+
+## 7. Second day: the mainnet checks, and Anchor Finder (2026-12-22)
+
+### Timeline (UTC)
+
+| Time | Step | Result |
+| --- | --- | --- |
+| 12:13 | Push to main (docs only), payment tier in CI | **X402-06 fail**: `fee_exceeds_maximum`; a rerun failed the same way |
+| before 12:34 | `npm start` on mainnet with my OpenZeppelin key | stopped: **401** from the mainnet facilitator |
+| 12:34 | Text tool, `wasit run --read-only --env mainnet` with the right key | X402-01 to 05 pass |
+| 12:35 | CI by hand, `mainnet-read-only` | **fail**: the secret still held the wrong key |
+| 12:38 | CI again, after I replaced the secret | X402-01 to 05 pass |
+| 13:02 | Anchor Finder: pull request #5 | CI green, "conformant" |
+| 13:04 | Merge, payment tier in CI | **X402-06 fail** again: `fee_exceeds_maximum`; mainnet read-only passes |
+| 13:14 | Anchor Finder, `wasit run --start` with an OpenZeppelin **testnet** key | **X402-01 to 11 pass** |
+| 13:25 | Anchor Finder, `wasit run --read-only --env mainnet` | X402-01 to 05 pass |
+| 13:28 | Workflow change tried from a branch | refused: Wasit pays on the default branch only |
+| 13:31 | Merge of the workflow change, payment tier in CI | **X402-01 to 11 pass** through OpenZeppelin |
+
+### The key that was not the mainnet key
+
+```
+seller: the facilitator https://channels.openzeppelin.com/x402 did not answer /supported (Facilitator getSupported
+failed (401): {"success":false,"code":401,"error":"Unauthorized","message":"Unauthorized"}). Is OZ_API_KEY the key for
+this network? A testnet key does not work on mainnet, and the reverse.
+```
+
+The seller stopped before listening, and the message named the likely cause. I took a key from
+`channels.openzeppelin.com/gen` (GitHub login) and the seller started:
+`seller ready on http://127.0.0.1:4414/paid (POST, $0.01, stellar:pubnet, ...)`. I had already saved the wrong key as
+the secret `OZ_MAINNET_API_KEY`, so the first [`mainnet-read-only` run](https://github.com/MazySoHee/wasit-mini-agent/actions/runs/51058856568)
+failed with the same 401; after `gh secret set OZ_MAINNET_API_KEY` with the right key,
+[it passed](https://github.com/MazySoHee/wasit-mini-agent/actions/runs/51059565781).
+
+### Anchor Finder
+
+I replaced the text tool with the service I want to keep building: from an anchor's home domain or one of its assets,
+it reads the anchor's `stellar.toml` and its SEP-6 and SEP-24 `/info`, and answers what the anchor offers. In
+`wasit.config.json` the valid request is `{ "domain": "testanchor.stellar.org" }` and the refused one
+`{ "note": "no domain here" }`. The offline tests (38) run against a stand-in anchor, and
+`wasit run --read-only --start` passed X402-01 to 05 before I opened [pull request #5](https://github.com/MazySoHee/wasit-mini-agent/pull/5).
+
+### Testnet fees, and the facilitator that refused
+
+On the push to main the payment tier failed at X402-06:
+
+```
+"status": "FAIL",
+"detail": "Expected 2xx after a valid payment, got 402 (invalid_exact_stellar_payload_fee_exceeds_maximum)."
+Result: 1 endpoint is non-conformant (1 graded (1 non-conformant)) (exit 1).
+```
+
+Nothing in the seller had changed; Horizon's `fee_stats` showed a p90 of about 100,000,000 to 200,000,000 stroops, and
+the public x402.org facilitator refused to pay that fee. From my terminal I gave the seller an OpenZeppelin **testnet**
+key (`channels.openzeppelin.com/testnet/gen`, no login) next to the payer key:
+
+```powershell
+$env:OZ_API_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'OZ testnet key' -AsSecureString)).Password
+$env:STELLAR_PRIVATE_KEY = [System.Net.NetworkCredential]::new('', (Read-Host 'Payer secret' -AsSecureString)).Password
+npx -y @wasit-dev/cli@0.8.0 run --start 2>&1 | Tee-Object testnet-run.txt
+Remove-Item Env:STELLAR_PRIVATE_KEY, Env:OZ_API_KEY
+```
+
+```
+[service] seller: facilitator OpenZeppelin (Built on Stellar), https://channels.openzeppelin.com/x402/testnet: stellar:testnet exact, x402 v2, fees sponsored: yes
+paid  x402  POST /paid: conformant
+  PASS  X402-01 ... X402-11
+  PASS  X402-11  Rejected Request Not Settled
+        The request the config declares invalid was refused (HTTP 400: send one of "domain" (for example
+        "testanchor.stellar.org") or "asset" ("CODE:ISSUER")), and the payment was not taken ...
+Result: 1 graded (exit 0).
+```
+
+The settled payment of X402-06:
+[536ba499...](https://stellar.expert/explorer/testnet/tx/536ba499d127dc1661110f6c9c1a99162d3b1736fe07dc78b54d67d2836bcec8).
+
+### Moving that fix into CI
+
+The starter's workflow runs the testnet job on the public facilitator. I added one secret, `OZ_TESTNET_API_KEY`, and
+gave it to the seller as `OZ_API_KEY` in the testnet job, gated like the payer key (never on a pull request, never in
+the mainnet jobs); the starter's safety test checks that gate and that list of secrets. I tried it from the branch
+first, and Wasit refused, as it should:
+
+```
+wasit run: STELLAR_PRIVATE_KEY is set, and this run may not pay (workflow_dispatch on refs/heads/ci-oz-testnet, not the
+default branch main ...). Nothing was started or sent
+```
+
+So the change could only be proved after the merge: on [run 51070250725](https://github.com/MazySoHee/wasit-mini-agent/actions/runs/51070250725)
+the seller used OpenZeppelin's facilitator and X402-01 to 11 passed, while testnet fees were still high; the mainnet
+read-only job passed in the same run.
+
+### What I would add for the next user
+
+5. If X402-06 fails with `fee_exceeds_maximum`, look at testnet fees before you look at your code; an OpenZeppelin
+   testnet key (no login) gets the run through.
+6. Keep the mainnet and testnet OpenZeppelin keys apart from the start, and check the mainnet one with `npm start`
+   before you save it as a secret.
