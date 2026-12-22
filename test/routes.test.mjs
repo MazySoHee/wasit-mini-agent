@@ -2,10 +2,48 @@
 // Offline: nothing leaves this machine, nothing is signed.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { Keypair } from "@stellar/stellar-sdk";
+import dns from "node:dns";
+import { Keypair, StellarToml } from "@stellar/stellar-sdk";
 import { decodePaymentRequiredHeader, encodePaymentSignatureHeader } from "@x402/core/http";
 import express from "express";
-import { LIFETIME_SECONDS, ROUTE, analyzeText, createRoutes } from "../src/routes.mjs";
+import { LIFETIME_SECONDS, ROUTE, createRoutes } from "../src/routes.mjs";
+import { AnchorError, findAnchor, isPrivateAddress } from "../src/anchor.mjs";
+
+// A stand-in anchor, so the tests never reach DNS, Horizon or a real stellar.toml.
+const ISSUER = Keypair.random().publicKey();
+const NO_DOMAIN_ISSUER = Keypair.random().publicKey();
+const TOML = {
+  NETWORK_PASSPHRASE: "Test SDF Network ; September 2015",
+  DOCUMENTATION: { ORG_NAME: "Example Anchor", ORG_URL: "https://anchor.example.com" },
+  TRANSFER_SERVER: "https://db.private.test/sep6", // points inside a private network: must not be fetched
+  TRANSFER_SERVER_SEP0024: "https://anchor.example.com/sep24",
+  KYC_SERVER: "https://anchor.example.com/kyc",
+  CURRENCIES: [
+    { code: "USDC", issuer: ISSUER, status: "live", is_asset_anchored: true, anchor_asset_type: "fiat", anchor_asset: "USD" },
+    { code: "SRT", issuer: Keypair.random().publicKey(), status: "test" },
+  ],
+};
+const SEP24_INFO = {
+  deposit: { USDC: { enabled: true, min_amount: 1, max_amount: 10, fee_fixed: 0.5 } },
+  withdraw: { USDC: { enabled: false } },
+};
+const fetched = [];
+dns.promises.lookup = async (host) =>
+  [{ address: host.endsWith(".private.test") ? "10.0.0.5" : "203.0.113.10", family: 4 }];
+StellarToml.Resolver.resolve = async (domain) => {
+  if (domain === "anchor.example.com") return TOML;
+  throw new Error("not found");
+};
+const realFetch = globalThis.fetch;
+globalThis.fetch = (input, init) => {
+  const url = String(input);
+  if (url.startsWith("http://127.0.0.1")) return realFetch(input, init);
+  fetched.push(url);
+  if (url === "https://anchor.example.com/sep24/info") return Promise.resolve(Response.json(SEP24_INFO));
+  if (url === `https://horizon-testnet.stellar.org/accounts/${ISSUER}`) return Promise.resolve(Response.json({ home_domain: "anchor.example.com" }));
+  if (url === `https://horizon-testnet.stellar.org/accounts/${NO_DOMAIN_ISSUER}`) return Promise.resolve(Response.json({}));
+  return Promise.resolve(new Response("not found", { status: 404 }));
+};
 
 const USDC = {
   "stellar:testnet": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
@@ -79,23 +117,35 @@ for (const network of ["stellar:testnet", "stellar:pubnet"]) {
 
 test("a valid request with a payment is answered 200 and settled once", async () => {
   await withSeller("stellar:testnet", async ({ url, facilitator }) => {
-    const response = await pay(url, await challenge(url), JSON.stringify({ text: "Halo dunia! Ini layanan teks." }));
+    const response = await pay(url, await challenge(url), JSON.stringify({ domain: "anchor.example.com" }));
     assert.equal(response.status, 200);
     const answer = await response.json();
-    assert.equal(answer.words, 5);
-    assert.equal(answer.slug, "halo-dunia-ini-layanan-teks");
+    assert.equal(answer.organization.name, "Example Anchor");
+    assert.equal(answer.network, "stellar:testnet");
+    assert.equal(answer.currencies.length, 2);
+    assert.equal(answer.services.sep12, "https://anchor.example.com/kyc");
+    assert.deepEqual(answer.transfer.sep24.deposit.USDC, {
+      enabled: true, minAmount: 1, maxAmount: 10, feeFixed: 0.5, feePercent: null, authenticationRequired: null,
+    });
+    assert.equal(answer.transfer.sep24.withdraw.USDC.enabled, false);
+    assert.match(answer.transfer.sep6.error, /not a public/);
+    assert.ok(!fetched.some((url) => url.includes("private.test")), "a private address was fetched");
     assert.deepEqual(facilitator.calls, { verify: 1, settle: 1 });
   });
 });
 
 const refused = [
-  ["the reject case (no text)", JSON.stringify({ note: "no text here" }), "application/json", 400],
-  ["an empty text", JSON.stringify({ text: "  " }), "application/json", 400],
-  ["a text that is not a string", JSON.stringify({ text: 42 }), "application/json", 400],
-  ["a text over 10000 characters", JSON.stringify({ text: "a ".repeat(5001) }), "application/json", 400],
+  ["the reject case (no domain)", JSON.stringify({ note: "no domain here" }), "application/json", 400],
+  ["both domain and asset", JSON.stringify({ domain: "anchor.example.com", asset: `USDC:${ISSUER}` }), "application/json", 400],
+  ["a domain that is not a string", JSON.stringify({ domain: 42 }), "application/json", 400],
+  ["localhost", JSON.stringify({ domain: "localhost" }), "application/json", 400],
+  ["an IP address", JSON.stringify({ domain: "127.0.0.1" }), "application/json", 400],
+  ["a domain on a private network", JSON.stringify({ domain: "db.private.test" }), "application/json", 400],
+  ["an asset without an issuer", JSON.stringify({ asset: "USDC" }), "application/json", 400],
+  ["a domain without stellar.toml", JSON.stringify({ domain: "empty.example.com" }), "application/json", 404],
   ["a body that is not JSON", "{not json", "application/json", 400],
-  ["a body over 16 KB", JSON.stringify({ text: "x".repeat(17 * 1024) }), "application/json", 413],
-  ["a body that is not sent as JSON", "text=halo", "application/x-www-form-urlencoded", 400],
+  ["a body over 16 KB", JSON.stringify({ domain: "x".repeat(17 * 1024) }), "application/json", 413],
+  ["a body that is not sent as JSON", "domain=anchor.example.com", "application/x-www-form-urlencoded", 400],
 ];
 for (const [what, body, contentType, status] of refused) {
   test(`${what}: refused with ${status} after the payment is verified, and not settled`, async () => {
@@ -126,16 +176,22 @@ test("/health is free", async () => {
   });
 });
 
-test("analyzeText counts words, sentences and reading time, and builds a slug", () => {
-  assert.deepEqual(analyzeText("  Café   au lait. Enak sekali!  "), {
-    words: 5,
-    characters: 32,
-    charactersNoSpaces: 22,
-    sentences: 2,
-    readingTimeMinutes: 1,
-    slug: "cafe-au-lait-enak-sekali",
-  });
-  assert.equal(analyzeText("kata ".repeat(201)).readingTimeMinutes, 2);
-  assert.equal(analyzeText("tanpa titik").sentences, 1);
-  assert.equal(analyzeText("!!!").slug, "");
+test("an asset is traced to its issuer's home domain, and only that currency is listed", async () => {
+  const answer = await findAnchor({ asset: { code: "USDC", issuer: ISSUER } }, "stellar:testnet");
+  assert.equal(answer.domain, "anchor.example.com");
+  assert.deepEqual(answer.currencies.map((c) => c.code), ["USDC"]);
+  assert.equal(answer.currencies[0].anchorAsset, "USD");
+});
+
+test("an issuer without a home domain, or one Horizon does not know, is a 404", async () => {
+  for (const issuer of [NO_DOMAIN_ISSUER, Keypair.random().publicKey()]) {
+    await assert.rejects(findAnchor({ asset: { code: "USDC", issuer } }, "stellar:testnet"), (e) => e instanceof AnchorError && e.status === 404);
+  }
+});
+
+test("private, loopback and link-local addresses are recognised", () => {
+  for (const a of ["10.1.2.3", "127.0.0.1", "169.254.169.254", "172.20.0.1", "192.168.1.1", "100.64.0.1", "0.0.0.0", "::1", "fd00::1", "fe80::1", "::ffff:10.0.0.1"]) {
+    assert.ok(isPrivateAddress(a), a);
+  }
+  for (const a of ["203.0.113.10", "8.8.8.8", "172.32.0.1", "2001:4860:4860::8888"]) assert.ok(!isPrivateAddress(a), a);
 });

@@ -1,49 +1,131 @@
-# wasit-mini-agent: a pay-per-call text tool on Stellar
+# Anchor Finder: what a Stellar anchor offers, pay per call
 
-A small x402 seller on Stellar. Send it a text, pay $0.01 in USDC, and get back simple statistics about that text:
-word count, characters, sentences, reading time and a URL slug. Everything is computed by the service itself, with no
-outside API, so there is no third-party licence or outage behind the answer.
+An x402 seller on Stellar. Send it an anchor's home domain or an asset (`CODE:ISSUER`), pay $0.01 in USDC, and get
+back what that anchor offers: its currencies, the SEP services it runs (SEP-6, 10, 12, 24, 31, 38), and for each
+asset whether deposit and withdrawal are enabled, with their limits and fees.
 
-It is for writers, developers and AI agents that need quick text stats and can pay per call over
-[x402](https://www.x402.org), without an account or a subscription. Built for Rise In's Workshop and Build a Mini Agent,
-from the [Wasit starter](https://github.com/wasit-labs/wasit-starter), and checked with
-[Wasit](https://github.com/wasit-labs/wasit).
+**Who it is for:** wallets, apps and AI agents that need to move between a Stellar asset and money in a bank (an
+on-ramp or off-ramp) and have to find out, before they start, which anchor supports which asset and how. Today that
+means reading each anchor's `stellar.toml` and calling its `/info` endpoints by hand.
+
+**Where it can go next:** a directory of anchors kept up to date, comparing anchors for one asset or one currency
+(for example a route to IDR), fee quotes through SEP-38, and alerts when an anchor turns a service off.
+
+Built for Rise In's Workshop and Build a Mini Agent, from the
+[Wasit starter](https://github.com/wasit-labs/wasit-starter), and checked with [Wasit](https://github.com/wasit-labs/wasit).
 
 ## The API
 
 | Route | Price | What it does |
 | --- | --- | --- |
 | `GET /health` | free | `{ "ok": true, "network": "stellar:testnet" }` |
-| `POST /paid` | $0.01 (USDC) | the text statistics below |
+| `POST /paid` | $0.01 (USDC) | what the anchor offers, below |
 
-Request (JSON, at most 16 KB):
+Request (JSON, at most 16 KB), one of:
 
 ```json
-{ "text": "Stellar makes payments fast. x402 lets an agent pay per call!" }
+{ "domain": "testanchor.stellar.org" }
+{ "asset": "USDC:GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5" }
 ```
 
-Answer, after the payment:
+With `asset`, the seller reads the issuer's `home_domain` on Horizon (of the network the seller runs on) and lists only
+that currency. A real answer for `testanchor.stellar.org`, trimmed to one currency and one asset:
 
 ```json
 {
-  "words": 11,
-  "characters": 61,
-  "charactersNoSpaces": 51,
-  "sentences": 2,
-  "readingTimeMinutes": 1,
-  "slug": "stellar-makes-payments-fast-x402-lets-an-agent-pay-per-call",
-  "network": "stellar:testnet"
+  "domain": "testanchor.stellar.org",
+  "organization": {
+    "name": "Stellar Development Foundation",
+    "url": "https://stellar.org"
+  },
+  "network": "stellar:testnet",
+  "currencies": [
+    {
+      "code": "SRT",
+      "issuer": "GCDNJUBQSX7AJWLJACMJ7I4BC3Z47BQUTMHEICZLE6MU4KQBRYG5JY6B",
+      "status": "test",
+      "anchored": false,
+      "anchorAssetType": "crypto",
+      "anchorAsset": null,
+      "name": null
+    }
+  ],
+  "services": {
+    "sep6": "https://testanchor.stellar.org/sep6",
+    "sep10": "https://testanchor.stellar.org/auth",
+    "sep12": "https://testanchor.stellar.org/sep12",
+    "sep24": "https://testanchor.stellar.org/sep24",
+    "sep31": "https://testanchor.stellar.org/sep31",
+    "sep38": "https://testanchor.stellar.org/sep38"
+  },
+  "transfer": {
+    "sep6": {
+      "server": "https://testanchor.stellar.org/sep6",
+      "deposit": {
+        "USDC": {
+          "enabled": true,
+          "minAmount": 1,
+          "maxAmount": 10,
+          "feeFixed": null,
+          "feePercent": null,
+          "authenticationRequired": true
+        }
+      },
+      "withdraw": {
+        "USDC": {
+          "enabled": true,
+          "minAmount": 1,
+          "maxAmount": 10,
+          "feeFixed": null,
+          "feePercent": null,
+          "authenticationRequired": true
+        }
+      }
+    },
+    "sep24": {
+      "server": "https://testanchor.stellar.org/sep24",
+      "deposit": {
+        "USDC": {
+          "enabled": true,
+          "minAmount": 1,
+          "maxAmount": 10,
+          "feeFixed": null,
+          "feePercent": null,
+          "authenticationRequired": null
+        }
+      },
+      "withdraw": {
+        "USDC": {
+          "enabled": true,
+          "minAmount": 1,
+          "maxAmount": 10,
+          "feeFixed": null,
+          "feePercent": null,
+          "authenticationRequired": null
+        }
+      }
+    }
+  },
+  "sellerNetwork": "stellar:testnet"
 }
 ```
 
-- Reading time assumes 200 words a minute and is at least 1 minute.
-- The slug drops accents (`Café` becomes `cafe`), keeps `a-z` and `0-9`, and is at most 80 characters.
-- **Refused, and not charged:** a body without `text`, an empty text, a `text` that is not a string, a text over
-  10,000 characters (HTTP 400), a body that is not JSON (400) and a body over 16 KB (413). The payment middleware
-  settles only answers below 400, so the buyer pays only for an answer they got.
+- `network` is the network the anchor's `stellar.toml` declares; `sellerNetwork` is the one this seller runs on.
+- A `/info` that does not answer is reported in `transfer.sep6.error` or `transfer.sep24.error`; the rest of the
+  answer still comes back.
+- **Refused, and not charged:** a body with neither or both of `domain` and `asset`, a value that is not a domain or a
+  `CODE:ISSUER` asset (400), a domain on a private network (400), an issuer that does not exist or sets no home domain,
+  and a domain without a readable `stellar.toml` (404), Horizon not answering (502), a body that is not JSON (400) or
+  is over 16 KB (413). The payment middleware settles only answers below 400.
 
-Without a payment, `POST /paid` answers **402** with the x402 payment requirements. An x402 client (or Wasit) signs
-the payment and sends the request again.
+Without a payment, `POST /paid` answers **402** with the x402 payment requirements.
+
+## Safety
+
+Every URL this seller fetches comes from the buyer or from a `stellar.toml` someone else wrote, so each one is checked
+first: `https` only, no port, a public hostname, and no address on a private, loopback or link-local network (checked
+on the DNS answer). `stellar.toml` is read with the Stellar SDK's resolver: at most 100 KB, no redirects, 8 seconds.
+Each `/info` answer is capped at 200 KB and 8 seconds. The seller holds no Stellar secret key.
 
 ## Run it
 
@@ -51,30 +133,21 @@ Node 22 or later.
 
 ```sh
 npm ci
-npm test     # 32 offline tests, no network, nothing signed
+npm test     # offline tests against a stand-in anchor and facilitator: no DNS, no network, nothing signed
 npm start    # the seller on http://127.0.0.1:4413 (testnet)
 ```
 
-The receiving address is `environments.testnet.pinned.payTo` in `wasit.config.json`. On testnet without
-`OZ_API_KEY`, the seller uses the public facilitator at `https://www.x402.org/facilitator`. The full setup (keys,
-testnet accounts, mainnet, CI) is in the starter guide below.
-
-## What Wasit showed
-
-On 2026-12-21, Wasit 0.8.0, from Windows 11 and Windows PowerShell 5.1:
-
-- `wasit run --read-only --start` on testnet: X402-01 to X402-05 pass.
-- `wasit run --start` on testnet with a testnet-only payer: X402-01 to X402-11 pass, `Result: 1 graded (exit 0)`.
-  X402-06 settled one payment of 0.01 USDC
-  ([transaction](https://stellar.expert/explorer/testnet/tx/e599bb47be41f107f1a60ed4372cc284f4e3205fbde3dd2fa30462a028df4926)).
-  X402-11 sent a body without `text`: refused with 400 and not charged.
-- In CI, [pull request #1](https://github.com/MazySoHee/wasit-mini-agent/pull/1): the check "Wasit conformance" passes.
+The receiving addresses are `pinned.payTo` in `wasit.config.json`. On testnet without `OZ_API_KEY`, the seller uses
+the public facilitator at `https://www.x402.org/facilitator`. The full setup (keys, accounts, mainnet, CI) is in the
+starter guide below.
 
 ## Files changed from the starter
 
-- `src/routes.mjs`: the paid route and `analyzeText`.
-- `wasit.config.json`: the valid request, the refused one (`reject`) and the receiving address.
-- `test/routes.test.mjs`: the route's tests and the tests of `analyzeText`.
+- `src/anchor.mjs`: Anchor Finder itself.
+- `src/routes.mjs`: the paid route calls it.
+- `wasit.config.json`: the valid request (`testanchor.stellar.org`), the refused one (`reject`) and the receiving addresses.
+- `test/routes.test.mjs`: the route's tests and Anchor Finder's, against a stand-in anchor.
+- `docs/ux-session.md`: my notes of using Wasit on Windows (written while the paid route was a text tool, my first try).
 
 ---
 
@@ -82,7 +155,7 @@ On 2026-12-21, Wasit 0.8.0, from Windows 11 and Windows PowerShell 5.1:
 
 The rest of this file is the Wasit starter's guide, kept as is: the steps it names (Step 2, Step 6 and so on) are the
 ones the seller's and the workflow's messages point to. Where it talks about the starter's example route (`topic`), this
-project's route takes `text` instead.
+project's route takes `domain` or `asset` instead.
 
 What is inside:
 
