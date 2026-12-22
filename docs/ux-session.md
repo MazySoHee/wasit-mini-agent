@@ -165,7 +165,7 @@ paid  x402  POST /paid: conformant
   PASS  X402-04  Required Fields Present
   PASS  X402-05  Network Identifier Valid
   PASS  X402-06  Signature Resubmit Accepted
-        ... settled on-chain for exactly the advertised 100000 base units ... (tx e599bb47be41f107f1a60ed4372cc284f4e3205fbde3dd2fa30462a028df4926).
+        ... settled on-chain for exactly the advertised 100000 base units ... (tx e599bb47..., linked below).
   PASS  X402-07  Invalid Signature Rejected
   PASS  X402-08  Payment Replay Rejected
   PASS  X402-09  Underpayment Rejected
