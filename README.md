@@ -1,3 +1,5 @@
+![Anchor Finder](docs/anchor-finder-logo.png)
+
 # Anchor Finder: what a Stellar anchor offers, pay per call
 
 An x402 seller on Stellar. Send it an anchor's home domain or an asset (`CODE:ISSUER`), pay $0.01 in USDC, and get

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 400" width="1200" height="400">
+  <title>Anchor Finder</title>
+  <rect width="1200" height="400" fill="#ffffff"/>
+  <g transform="translate(40 56) scale(0.5625)">
+    <rect x="32" y="32" width="448" height="448" rx="104" fill="#0B2545"/>
+    <g fill="none" stroke="#ffffff" stroke-width="30" stroke-linecap="round" stroke-linejoin="round">
+      <circle cx="256" cy="168" r="62"/>
+      <line x1="300" y1="124" x2="352" y2="80" stroke="#13C4A3"/>
+      <line x1="256" y1="230" x2="256" y2="408"/>
+      <line x1="196" y1="286" x2="316" y2="286"/>
+      <path d="M140 336 Q150 412 256 412 Q362 412 372 336"/>
+      <path d="M118 360 L140 336 L164 356"/>
+      <path d="M394 360 L372 336 L348 356"/>
+    </g>
+    <path d="M256 132 L265 159 L292 168 L265 177 L256 204 L247 177 L220 168 L247 159 Z" fill="#13C4A3"/>
+  </g>
+  <text x="360" y="215" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="112" font-weight="700" fill="#0B2545">Anchor <tspan fill="#13C4A3">Finder</tspan></text>
+  <text x="364" y="280" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="34" fill="#5B6B85">What a Stellar anchor offers, pay per call</text>
+</svg>
